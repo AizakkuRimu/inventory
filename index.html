@@ -34,6 +34,15 @@ aside{width:340px;max-width:44%;background:var(--panel);border-right:1px solid v
 .side-h{padding:12px 16px;display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
 .search{padding:8px 16px;border-bottom:1px solid var(--line)}
 .search input{width:100%;background:var(--ink);border:1px solid var(--line);border-radius:3px;padding:7px 10px;color:var(--beige)}
+.search .seg{margin-bottom:8px}
+.srow{display:block;width:100%;text-align:left;background:none;border:0;border-radius:3px;padding:6px 8px;color:var(--beige);cursor:pointer}
+.srow:hover{background:var(--panel2)}
+.srow.sel{background:var(--panel2);box-shadow:inset 2px 0 var(--beige)}
+.srow .spath{font-size:11px;color:var(--beige2);margin-bottom:2px;overflow-wrap:anywhere}
+.srow .stxt{font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.srow mark{background:var(--beige);color:var(--ink);border-radius:2px}
+.scount{padding:4px 8px 8px;font-size:12px;color:var(--beige2)}
+body.sent-search #expand,body.sent-search #collapse,body.sent-search #sort{display:none}
 .row .lab.hit{box-shadow:inset 0 -2px var(--beige2)}
 #tree{overflow-y:auto;overflow-x:hidden;min-height:0;padding:8px 6px 24px;flex:1}
 .row{display:flex;align-items:flex-start;gap:2px;border-radius:3px;padding:2px 4px}
@@ -291,7 +300,11 @@ body.tpl-mode .inv-only,body.tpl-mode #menu{display:none!important}
    <button class="btn sm" id="collapse">Collapse all</button>
    <button class="btn sm" id="sort" title="Change sort order">A–Z</button>
   </div>
-  <div class="search"><input id="q" type="search" placeholder="Search the hierarchy" aria-label="Search the hierarchy" autocomplete="off"></div>
+  <div class="search">
+   <div class="seg" id="smode" title="Choose what the search box looks through"><button class="on" data-s="h">Hierarchy</button><button data-s="s">Sentences</button></div>
+   <input id="q" type="search" placeholder="Search the hierarchy" aria-label="Search the hierarchy" autocomplete="off">
+   <input id="sq" type="search" placeholder="Search sentences (use &quot;quotes&quot; for an exact phrase)" aria-label="Search sentences" autocomplete="off" hidden>
+  </div>
   <div id="tree"></div>
  </aside>
  <section class="view" id="view"></section>
@@ -336,7 +349,7 @@ const LEVELS=['Scheme','Category','Enquiry','Header','Subject','Topic (Noun)','A
 const SUBJECTS=['SC','PR','SC/PR','Foreigner','Foreigner (Malaysian)','Foreigner (Non-Malaysian)','Anonymous'];
 const KEY='inventory.v1';
 let data={headers:[],notes:{},when:{},stubs:[]};
-let sel=null, open=new Set(), sortDir=1, mode='list';
+let sel=null, open=new Set(), sortDir=1, mode='list', sMode=false; // sMode: sidebar search looks through sentences instead of the hierarchy (hierarchy is the default)
 const FIELDS=['scheme','category','enquiry','header','subject','topic','action'];
 const openSim=new WeakSet();let groupMode=false;const closedF=new Set();const stamp={d:'',m:0,y:0}; // sentence view: grouped toggle, collapsed folders, drafter/month/year kept for the next sentences you add
 
@@ -369,6 +382,7 @@ function buildTrie(){
 
 function renderTree(){
  if(mode==='graph')renderGraph();
+ if(sMode){renderSent();return}
  const t=$('#tree');t.innerHTML='';
  const root=buildTrie();
  if(!root.kids.size){t.append(el('div','empty','No headers yet. Add one, or load a saved hierarchy.'));return}
@@ -1256,6 +1270,36 @@ $('#mode').onclick=()=>setMode(mode==='graph'?'list':'graph');
 $('#gopen').onclick=()=>{if(sel)for(let i=1;i<sel.length;i++)open.add(kOf(sel.slice(0,i)));setMode('list')};
 $('#q').oninput=()=>{$('#gq').value=$('#q').value;renderTree()};
 $('#gq').oninput=()=>{$('#q').value=$('#gq').value;renderTree()};
+/* sentence search: its own box and its own results, kept apart from the hierarchy search */
+const sText=new Map(),SENT_MAX=200;
+const sPlain=h=>{let t=sText.get(h);if(t==null){t=new DOMParser().parseFromString('<div>'+(h||'')+'</div>','text/html').body.textContent.replace(/\s+/g,' ').trim();if(sText.size>20000)sText.clear();sText.set(h,t)}return t};
+function renderSent(){
+ const t=$('#tree');t.innerHTML='';const toks=parseQ($('#sq').value,false),keys=Object.keys(data.notes);
+ let total=0;keys.forEach(k=>total+=(data.notes[k]||[]).length);
+ if(!total){t.append(el('div','empty','No sentences yet. Add some to a title, or load a saved hierarchy.'));return}
+ if(!toks.length){t.append(el('div','empty','Type to search all '+total+' sentence'+(total===1?'':'s')+'. Words match in any order; use "quotes" for an exact phrase.'));return}
+ const hits=[];
+ keys.forEach(k=>{const p=JSON.parse(k);(data.notes[k]||[]).forEach(s=>{const tx=sPlain(s.html),lo=tx.toLowerCase();
+  if(toks.every(w=>lo.includes(w)))hits.push({p,tx,lo,ps:p.join('\u0001')})})});
+ hits.sort((a,b)=>a.ps.localeCompare(b.ps,undefined,{numeric:true}));
+ if(!hits.length){t.append(el('div','empty','No sentences match "'+$('#sq').value.trim()+'".'));return}
+ const shown=hits.slice(0,SENT_MAX);
+ t.append(el('div','scount',hits.length+' sentence'+(hits.length===1?'':'s')+' found'+(hits.length>shown.length?' (showing the first '+shown.length+'; narrow your search to see the rest)':'')));
+ shown.forEach(h=>{
+  const b=el('button','srow'+(sel&&kOf(sel)===kOf(h.p)?' sel':'')),tx=el('div','stxt');
+  b.title='Open '+h.p.join(' > ');
+  let i=Math.min(...toks.map(w=>h.lo.indexOf(w)).filter(x=>x>=0));if(!isFinite(i))i=0;
+  const a=Math.max(0,i-60),z=a+240;
+  tx.textContent=(a>0?'…':'')+h.tx.slice(a,z)+(z<h.tx.length?'…':'');hlText(tx,toks);
+  b.append(el('div','spath',h.p.join(' › ')),tx);
+  b.onclick=()=>{sel=h.p;for(let n=1;n<h.p.length;n++)open.add(kOf(h.p.slice(0,n)));renderView();renderSent();$('#side').classList.remove('open')};
+  t.append(b)})}
+function setSMode(on){sMode=on;document.body.classList.toggle('sent-search',on);
+ $('#q').hidden=on;$('#sq').hidden=!on;
+ document.querySelectorAll('#smode button').forEach(b=>b.classList.toggle('on',(b.dataset.s==='s')===on));
+ renderTree();if(on)$('#sq').focus()}
+$('#smode').onclick=e=>{const b=e.target.closest('button');if(b)setSMode(b.dataset.s==='s')};
+$('#sq').oninput=renderSent;
 const flip=()=>{sortDir*=-1;const t=sortDir>0?'A–Z':'Z–A';$('#sort').textContent=t;$('#gsort').textContent=t;renderTree()};
 $('#sort').onclick=flip;$('#gsort').onclick=flip;
 $('#menu').onclick=()=>$('#side').classList.toggle('open');
