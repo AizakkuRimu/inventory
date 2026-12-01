@@ -396,7 +396,10 @@ function buildTrie(){
    n=n.kids.get(part)}}
  return root}
 
-function renderTree(){
+// every edit redraws the tree from scratch, which used to snap the sidebar back to the top: keep the scroll position
+function renderTree(){const t=$('#tree'),st=t.scrollTop;renderTree0();t.scrollTop=st}
+const revealSel=()=>{const r=document.querySelector('#tree .row.sel');if(r)r.scrollIntoView({block:'nearest'})};
+function renderTree0(){
  if(mode==='graph')renderGraph();
  if(sMode){renderSent();return}
  const t=$('#tree');t.innerHTML='';
@@ -1067,7 +1070,7 @@ function doDup(path,empty,noSent,noWhen){ // empty: this folder only; noSent / n
   if(mt(p)){const q=p.slice();q[L]=np[L];const gm={};m[kOf(q)]=Array.isArray(m[key])?m[key].map(x=>{const c={...x};if(c.g)c.g=gm[c.g]||(gm[c.g]=newG());return c}):m[key]}}
  for(let i=1;i<np.length;i++)open.add(kOf(np.slice(0,i)));
  sel=np;const lo=[empty?'folder only':'',noSent?'no sentences':'',noWhen?'no "When to use" text':''].filter(Boolean).join(', ');
- persist('Duplicated "'+path[path.length-1]+'"'+(lo?' ('+lo+')':''));renderTree();renderView();toast(lo?'Duplicated ('+lo+')':'Duplicated')}
+ persist('Duplicated "'+path[path.length-1]+'"'+(lo?' ('+lo+')':''));renderTree();revealSel();renderView();toast(lo?'Duplicated ('+lo+')':'Duplicated')}
 function childLabels(p){let n=buildTrie();for(const x of p){n=n.kids.get(x);if(!n)return new Set()}return new Set(n.kids.keys())}
 function addEmptySub(path){
  const base=['Scheme','Category','Enquiry','Header','Subject','Topic','Action'];
@@ -1290,7 +1293,7 @@ $('#gfit').onclick=()=>{const h=$('#gs'),cw=h.clientWidth,ch=h.clientHeight;let 
  shrink=Math.round(t*100);$('#gz').value=shrink;renderGraph()};
 $('#mode').onclick=()=>setMode(mode==='graph'?'list':'graph');
 $('#gopen').onclick=()=>{if(sel)for(let i=1;i<sel.length;i++)open.add(kOf(sel.slice(0,i)));setMode('list')};
-$('#q').oninput=()=>{$('#gq').value=$('#q').value;renderTree()};
+$('#q').oninput=()=>{$('#gq').value=$('#q').value;renderTree();$('#tree').scrollTop=0};
 $('#gq').oninput=()=>{$('#q').value=$('#gq').value;renderTree()};
 /* sentence search: its own box and its own results, kept apart from the hierarchy search */
 const sText=new Map(),SENT_MAX=200;
@@ -1319,7 +1322,7 @@ function renderSent(){
 function setSMode(on){sMode=on;document.body.classList.toggle('sent-search',on);
  $('#q').hidden=on;$('#sq').hidden=!on;
  document.querySelectorAll('#smode button').forEach(b=>b.classList.toggle('on',(b.dataset.s==='s')===on));
- renderTree();if(on)$('#sq').focus()}
+ renderTree();if(on){$('#tree').scrollTop=0;$('#sq').focus()}else revealSel()}
 /* "When to use" finder: see which categories carry which text, jump to them, delete one or many */
 function whenFinder(){
  const w=el('div'),chosen=new Set();let grouped=false,undo=null,vis=[],close;
@@ -1332,7 +1335,7 @@ function whenFinder(){
  const undoBtn=el('button','btn','Undo last delete'),delSel=el('button','btn danger','Delete selected'),cl=el('button','btn','Close');
  const all=()=>Object.keys(data.when).filter(k=>String(data.when[k]||'').trim()).map(k=>({k,p:JSON.parse(k),t:String(data.when[k]).trim()}))
   .sort((a,b)=>a.p.join('\u0001').localeCompare(b.p.join('\u0001'),undefined,{numeric:true}));
- const goTo=p=>{sel=p;for(let i=1;i<p.length;i++)open.add(kOf(p.slice(0,i)));close();renderTree();renderView();$('#side').classList.remove('open')};
+ const goTo=p=>{sel=p;for(let i=1;i<p.length;i++)open.add(kOf(p.slice(0,i)));close();renderTree();revealSel();renderView();$('#side').classList.remove('open')};
  const remove=ks=>{ks=ks.filter(k=>k in data.when);if(!ks.length)return;
   undo=ks.map(k=>[k,data.when[k]]);ks.forEach(k=>{delete data.when[k];chosen.delete(k)});
   const msg=ks.length===1?'Removed "When to use" text from "'+JSON.parse(ks[0]).slice(-1)[0]+'"':'Removed "When to use" text from '+ks.length+' categories';
@@ -1373,7 +1376,7 @@ function whenFinder(){
  close=modal('"When to use" finder',w,[undoBtn,delSel,cl],'wide');draw();qi.focus()}
 $('#wf').onclick=whenFinder;
 $('#smode').onclick=e=>{const b=e.target.closest('button');if(b)setSMode(b.dataset.s==='s')};
-$('#sq').oninput=renderSent;
+$('#sq').oninput=()=>{renderSent();$('#tree').scrollTop=0};
 const flip=()=>{sortDir*=-1;const t=sortDir>0?'A–Z':'Z–A';$('#sort').textContent=t;$('#gsort').textContent=t;renderTree()};
 $('#sort').onclick=flip;$('#gsort').onclick=flip;
 $('#menu').onclick=()=>$('#side').classList.toggle('open');
