@@ -1030,17 +1030,17 @@ function confirmBox(msg,yes){const p=el('p',null,msg);let close;const ok=el('but
 const under=(h,p,n)=>pathOf(h).slice(0,n).every((x,i)=>x===p[i]);
 function pre(a,b){return b.length<=a.length&&b.every((x,i)=>a[i]===x)}
 function dup(path){
- if(path.length===8){doDup(path,false);return}
  // checklist: choose what comes along with the copy
+ const leaf=path.length===8; // an enquiry has nothing inside it, so no "folders inside" option
  const w=el('div'),box=(label,hint)=>{const l=el('label','dchk'),c=el('input');c.type='checkbox';c.checked=true;
   const t=el('span',null,label);if(hint)t.append(el('small',null,hint));l.append(c,t);w.append(l);return c};
- w.append(el('p',null,'Tick what to copy into the new folder.'));
- const cIn=box('Folders and headers inside','Untick to copy just this one folder, with nothing below it.'),
-  cS=box('Sentences','Every sentence saved in the copied folders.'),
-  cW=box('"When to use" text','The description in each copied folder.');
+ w.append(el('p',null,leaf?'Tick what to copy into the new enquiry.':'Tick what to copy into the new folder.'));
+ const cIn=leaf?null:box('Folders and headers inside','Untick to copy just this one folder, with nothing below it.'),
+  cS=box('Sentences',leaf?'Every sentence saved on this enquiry.':'Every sentence saved in the copied folders.'),
+  cW=box('"When to use" text',leaf?'The description on this enquiry.':'The description in each copied folder.');
  let close;const ok=el('button','btn pri','Duplicate'),cl=el('button','btn','Cancel');
- ok.onclick=()=>{close();doDup(path,!cIn.checked,!cS.checked,!cW.checked)};cl.onclick=()=>close();
- close=modal('Duplicate \"'+path[path.length-1]+'\"',w,[cl,ok])}
+ ok.onclick=()=>{close();doDup(path,cIn?!cIn.checked:false,!cS.checked,!cW.checked)};cl.onclick=()=>close();
+ close=modal('Duplicate "'+path[path.length-1]+'"',w,[cl,ok])}
 function doDup(path,empty,noSent,noWhen){ // empty: this folder only; noSent / noWhen: leave out sentences / "When to use" text
  const L=path.length-1,n8=path.length,par=path.slice(0,L);
  const src=empty?[]:data.headers.filter(h=>under(h,path,n8));
