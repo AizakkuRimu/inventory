@@ -250,6 +250,18 @@ body.tpl-mode .inv-only,body.tpl-mode #menu{display:none!important}
 .lk-chk input{accent-color:var(--beige)}
 .dchk{display:flex;align-items:flex-start;gap:8px;margin:10px 0;color:var(--beige);cursor:pointer}
 .dchk input{accent-color:var(--beige);margin-top:3px}
+.wf-bar{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.wf-bar input{flex:1 1 200px;background:var(--ink);border:1px solid var(--line);border-radius:3px;padding:7px 10px;color:var(--beige)}
+.wf-list{max-height:52vh;overflow:auto;margin-top:4px}
+.wf-row{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+.wf-row input[type=checkbox]{accent-color:var(--beige);margin-top:4px}
+.wf-main{flex:1;min-width:0}
+.wf-path{font-size:12px;color:var(--beige2);overflow-wrap:anywhere}
+.wf-txt{font-size:13px;line-height:1.4;color:var(--beige);white-space:pre-wrap;overflow-wrap:anywhere;max-height:4.2em;overflow:hidden;cursor:pointer;margin-top:2px}
+.wf-txt.full{max-height:none}
+.wf-grp{border:1px solid var(--line);border-radius:4px;padding:0 10px;margin:10px 0}
+.wf-grp>.wf-row:first-child{border-top:0}
+.wf-grp .wf-row+.wf-row{padding-left:24px}
 .dchk small{display:block;color:var(--beige2);font-size:12px}
 .sv-sum{font-weight:600;color:var(--sand)}
 .schrow.chd{background:rgba(216,204,178,.06)}
@@ -299,6 +311,7 @@ body.tpl-mode .inv-only,body.tpl-mode #menu{display:none!important}
   <div class="side-h">
    <button class="btn pri sm" id="add">Add header</button>
    <button class="btn sm" id="bulk" title="Change every header from one subject to another">Change subjects</button>
+   <button class="btn sm" id="wf" title="Find, review and delete the 'When to use' text on each category">When to use</button>
    <button class="btn sm" id="expand">Expand all</button>
    <button class="btn sm" id="collapse">Collapse all</button>
    <button class="btn sm" id="sort" title="Change sort order">A–Z</button>
@@ -1307,6 +1320,58 @@ function setSMode(on){sMode=on;document.body.classList.toggle('sent-search',on);
  $('#q').hidden=on;$('#sq').hidden=!on;
  document.querySelectorAll('#smode button').forEach(b=>b.classList.toggle('on',(b.dataset.s==='s')===on));
  renderTree();if(on)$('#sq').focus()}
+/* "When to use" finder: see which categories carry which text, jump to them, delete one or many */
+function whenFinder(){
+ const w=el('div'),chosen=new Set();let grouped=false,undo=null,vis=[],close;
+ const qi=el('input');qi.type='search';qi.placeholder='Search categories or text';qi.setAttribute('aria-label','Search "When to use" text');qi.autocomplete='off';
+ const seg=el('div','seg'),bl=el('button','on','List'),bg=el('button',null,'Group by text');seg.append(bl,bg);
+ const bar=el('div','wf-bar');bar.append(qi,seg);
+ const selAll=el('label','lk-chk'),sai=el('input');sai.type='checkbox';selAll.append(sai,document.createTextNode('Select all shown'));
+ const info=el('div','scount'),list=el('div','wf-list');
+ w.append(bar,selAll,info,list);
+ const undoBtn=el('button','btn','Undo last delete'),delSel=el('button','btn danger','Delete selected'),cl=el('button','btn','Close');
+ const all=()=>Object.keys(data.when).filter(k=>String(data.when[k]||'').trim()).map(k=>({k,p:JSON.parse(k),t:String(data.when[k]).trim()}))
+  .sort((a,b)=>a.p.join('\u0001').localeCompare(b.p.join('\u0001'),undefined,{numeric:true}));
+ const goTo=p=>{sel=p;for(let i=1;i<p.length;i++)open.add(kOf(p.slice(0,i)));close();renderTree();renderView();$('#side').classList.remove('open')};
+ const remove=ks=>{ks=ks.filter(k=>k in data.when);if(!ks.length)return;
+  undo=ks.map(k=>[k,data.when[k]]);ks.forEach(k=>{delete data.when[k];chosen.delete(k)});
+  const msg=ks.length===1?'Removed "When to use" text from "'+JSON.parse(ks[0]).slice(-1)[0]+'"':'Removed "When to use" text from '+ks.length+' categories';
+  persist(msg);renderView();draw();toast(msg)};
+ const row=(r,showText)=>{
+  const d=el('div','wf-row'),c=el('input');c.type='checkbox';c.checked=chosen.has(r.k);
+  c.onchange=()=>{c.checked?chosen.add(r.k):chosen.delete(r.k);draw()};
+  const m=el('div','wf-main');m.append(el('div','wf-path',r.p.join(' › ')));
+  if(showText){const t=el('div','wf-txt',r.t);t.title='Click to show the full text';t.onclick=()=>t.classList.toggle('full');m.append(t)}
+  const o=el('button','btn sm','Open'),x=el('button','btn sm danger','Delete');
+  o.onclick=()=>goTo(r.p);x.onclick=()=>remove([r.k]);
+  d.append(c,m,o,x);return d};
+ function draw(){
+  const total=all().length,toks=parseQ(qi.value,false);
+  const rows=all().filter(r=>{const h=(r.p.join(' ')+' '+r.t).toLowerCase();return toks.every(x=>h.includes(x))});
+  vis=rows.map(r=>r.k);list.innerHTML='';
+  const n=vis.filter(k=>chosen.has(k)).length;
+  info.textContent=rows.length===total?total+' categor'+(total===1?'y':'ies')+' with "When to use" text':rows.length+' of '+total+' categories shown';
+  delSel.textContent='Delete selected ('+n+')';delSel.disabled=!n;undoBtn.hidden=!undo;
+  sai.checked=!!vis.length&&n===vis.length;sai.disabled=!vis.length;selAll.hidden=!vis.length;
+  if(!rows.length){list.append(el('div','empty',total?'Nothing matches.':'No "When to use" text saved yet.'));return}
+  if(!grouped){rows.forEach(r=>list.append(row(r,true)));return}
+  const g=new Map();rows.forEach(r=>{const key=r.t.replace(/\s+/g,' ');if(!g.has(key))g.set(key,{t:r.t,rows:[]});g.get(key).rows.push(r)});
+  [...g.values()].sort((a,b)=>b.rows.length-a.rows.length).forEach(gr=>{
+   const box=el('div','wf-grp'),h=el('div','wf-row'),c=el('input');c.type='checkbox';
+   c.checked=gr.rows.every(r=>chosen.has(r.k));
+   c.onchange=()=>{gr.rows.forEach(r=>c.checked?chosen.add(r.k):chosen.delete(r.k));draw()};
+   const m=el('div','wf-main'),t=el('div','wf-txt',gr.t);t.title='Click to show the full text';t.onclick=()=>t.classList.toggle('full');
+   m.append(el('div','wf-path',gr.rows.length+' categor'+(gr.rows.length===1?'y uses':'ies use')+' this text'),t);
+   const x=el('button','btn sm danger','Delete all');x.onclick=()=>confirmBox('Remove this "When to use" text from '+gr.rows.length+' categor'+(gr.rows.length===1?'y':'ies')+'?',()=>remove(gr.rows.map(r=>r.k)));
+   h.append(c,m,x);box.append(h);gr.rows.forEach(r=>box.append(row(r,false)));list.append(box)})}
+ qi.oninput=draw;
+ const setG=g=>{grouped=g;bl.className=g?'':'on';bg.className=g?'on':'';draw()};bl.onclick=()=>setG(false);bg.onclick=()=>setG(true);
+ sai.onchange=()=>{vis.forEach(k=>sai.checked?chosen.add(k):chosen.delete(k));draw()};
+ delSel.onclick=()=>{const ks=vis.filter(k=>chosen.has(k));if(ks.length)confirmBox('Remove the "When to use" text from '+ks.length+' categor'+(ks.length===1?'y':'ies')+'?',()=>remove(ks))};
+ undoBtn.onclick=()=>{if(!undo)return;undo.forEach(([k,v])=>data.when[k]=v);persist('Restored "When to use" text on '+undo.length+' categor'+(undo.length===1?'y':'ies'));undo=null;renderView();draw()};
+ cl.onclick=()=>close();
+ close=modal('"When to use" finder',w,[undoBtn,delSel,cl],'wide');draw();qi.focus()}
+$('#wf').onclick=whenFinder;
 $('#smode').onclick=e=>{const b=e.target.closest('button');if(b)setSMode(b.dataset.s==='s')};
 $('#sq').oninput=renderSent;
 const flip=()=>{sortDir*=-1;const t=sortDir>0?'A–Z':'Z–A';$('#sort').textContent=t;$('#gsort').textContent=t;renderTree()};
