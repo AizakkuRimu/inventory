@@ -120,6 +120,10 @@ section.view>*{flex:none}
 .tools input{background:var(--ink);border:1px solid var(--line);border-radius:3px;padding:4px 8px;width:190px}
 #ed{display:block;min-height:64px;max-height:160px;overflow:auto;padding:10px 12px;font:16px/1.55 var(--serif);outline:0;cursor:text;-webkit-user-select:text;user-select:text;word-break:break-word;-webkit-tap-highlight-color:transparent}
 #ed:empty::before{content:attr(data-ph);color:var(--beige2);pointer-events:none;display:inline-block}
+.sed{display:block;min-height:90px;max-height:45vh;overflow:auto;padding:10px 12px;font:16px/1.55 var(--serif);outline:0;cursor:text;-webkit-user-select:text;user-select:text;word-break:break-word}
+.sed ul,.sed ol{margin:.3em 0;padding-left:1.4em}
+.sed a{color:var(--sand);text-decoration:underline}
+.modal .composer{margin-top:6px}
 .composer .foot{display:flex;justify-content:flex-end;gap:8px;padding:6px}
 .note .na{display:flex;flex-direction:column;gap:6px;align-self:flex-start}
 .notes-h{flex-wrap:wrap}
@@ -537,11 +541,52 @@ function findSimilar(entries){entries=entries.filter(e=>!isFaq(e.s.html));const 
 const orgOf=p=>p.length>sel.length?p.slice(sel.length).join(' > '):'';
 function removeEntry(e){const arr=data.notes[e.key];if(!arr)return;const i=arr.indexOf(e.s);if(i<0)return;
  arr.splice(i,1);if(!arr.length)delete data.notes[e.key];persist('Removed a sentence from "'+e.p[e.p.length-1]+'"');renderView()}
+// edit the wording of a sentence that is already in a list (same formatting tools as the composer)
+function editSentence(e){
+ const s=e.s,w=el('div'),co=el('div','composer'),tl=el('div','tools');
+ const mk=(label,cmd,title,style)=>{const b=el('button',null,label);b.title=title;if(style)b.style.cssText=style;
+  b.onmousedown=ev=>ev.preventDefault();b.onclick=()=>document.execCommand(cmd);tl.append(b)};
+ mk('B','bold','Bold','font-weight:700');mk('U','underline','Underline','text-decoration:underline');
+ mk('• List','insertUnorderedList','Bullet points');mk('1. List','insertOrderedList','Numbered points');
+ const lk=el('button',null,'Link');lk.title='Hyperlink';lk.onmousedown=ev=>ev.preventDefault();
+ const url=el('input');url.placeholder='https://…';url.hidden=true;url.setAttribute('aria-label','Link address');
+ let saved=null;
+ lk.onclick=()=>{const g=getSelection();saved=g.rangeCount?g.getRangeAt(0).cloneRange():null;url.hidden=!url.hidden;if(!url.hidden)url.focus()};
+ url.onkeydown=ev=>{if(ev.key!=='Enter')return;ev.preventDefault();
+  let u=url.value.trim();if(!u)return;if(!/^(https?:|mailto:)/i.test(u))u='https://'+u;
+  ed.focus();const g=getSelection();g.removeAllRanges();if(saved)g.addRange(saved);
+  if(g.isCollapsed)document.execCommand('insertHTML',false,`<a href="${u.replace(/"/g,'&quot;')}">${u.replace(/</g,'')}</a>`);
+  else document.execCommand('createLink',false,u);
+  url.value='';url.hidden=true};
+ const clr=el('button',null,'Clear');clr.title='Remove formatting (keeps links)';clr.onmousedown=ev=>ev.preventDefault();
+ clr.onclick=()=>{const g=getSelection();
+  if(g.rangeCount&&!g.isCollapsed&&ed.contains(g.anchorNode)){const t=document.createElement('div');t.append(g.getRangeAt(0).cloneContents());document.execCommand('insertHTML',false,plain(t.innerHTML))}
+  else ed.innerHTML=plain(ed.innerHTML)};
+ tl.append(lk,url,clr);
+ const ed=el('div','sed');ed.contentEditable='true';ed.setAttribute('aria-label','Sentence text');ed.innerHTML=clean(s.html);
+ ed.addEventListener('paste',ev=>{ev.preventDefault();const cd=ev.clipboardData,h=cd.getData('text/html');
+  const out=h?clean(h):cd.getData('text/plain').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>');
+  document.execCommand('insertHTML',false,out)});
+ co.append(tl,ed);
+ w.append(el('p',null,'Change the wording. The drafter, date and chain stay as they are.'),co);
+ let close;const ok=el('button','btn pri','Save'),cl=el('button','btn','Cancel');cl.onclick=()=>close();
+ ok.onclick=()=>{
+  if(!ed.textContent.trim()){toast('A sentence can\u2019t be empty. Use Remove to delete it.');return}
+  const h=tidy(clean(ed.innerHTML));
+  if(h===s.html){close();return}
+  const arr=data.notes[e.key]||[];
+  if(arr.some(o=>o!==s&&exactKey(o.html)===exactKey(h))){toast('Another sentence in this list is already identical');return}
+  s.html=h;close();persist('Edited a sentence under "'+e.p[e.p.length-1]+'"');
+  const v=$('#view'),vs=v.scrollTop,l0=$('#list'),ls=l0?l0.scrollTop:0;
+  renderView();v.scrollTop=vs;const l1=$('#list');if(l1)l1.scrollTop=ls;toast('Sentence updated')};
+ close=modal('Edit sentence',w,[cl,ok],'wide');
+ ed.focus();const r=document.createRange();r.selectNodeContents(ed);r.collapse(false);const g=getSelection();g.removeAllRanges();g.addRange(r)}
 function simRow(h,removable){const r=el('div','simrow'),b=el('div','sb');
  b.innerHTML=clean(h.e.s.html);
  const info=[orgOf(h.e.p)||'This title',metaLine(h.e.s)].filter(Boolean).join(' · ');b.append(el('div','org',info));
  r.append(el('span','pct',pct(h.score)),b);
- if(removable){const x=el('button','btn sm danger','Remove');x.title='Remove this similar sentence';x.onclick=()=>removeEntry(h.e);r.append(x)}
+ if(removable){const ed=el('button','btn sm','Edit');ed.title='Edit this similar sentence';ed.onclick=()=>editSentence(h.e);
+  const x=el('button','btn sm danger','Remove');x.title='Remove this similar sentence';x.onclick=()=>removeEntry(h.e);r.append(ed,x)}
  return r}
 // before adding: flag new sentences that are over 50% like one already in scope; the user decides which to keep
 function reviewAdd(parts,scope,done){
@@ -681,9 +726,10 @@ function renderView(){
    tag.onclick=()=>{box.hidden=!box.hidden;if(box.hidden)openSim.delete(s);else{openSim.add(s);fill()}};na.append(tag)}
   const x=el('button','btn sm x','Remove');x.onclick=()=>removeEntry(e);
   const cpb=el('button','btn sm','Copy');cpb.onclick=async()=>{await copyRich(clean(s.html));toast('Copied')};
+  const eds=el('button','btn sm','Edit');eds.title='Edit the wording of this sentence';eds.onclick=()=>editSentence(e);
   const eb=el('button','btn sm','Details');eb.title='Edit drafter, month and year';eb.onclick=()=>editMeta(s);
   if(mem&&mem.length>1){const ub=el('button','btn sm','Unchain');ub.title='Take this sentence out of its chain';ub.onclick=()=>{delete s.g;persist('Removed a sentence from a chain');renderView()};na.append(ub)}
-  na.append(cpb,eb,x);const sn=el('span','sno','S'+num.get(e));if(isFaq(s.html))sn.append(el('span','faq','FAQ'));row.append(sn,b,na);return row};
+  na.append(eds,cpb,eb,x);const sn=el('span','sno','S'+num.get(e));if(isFaq(s.html))sn.append(el('span','faq','FAQ'));row.append(sn,b,na);return row};
  if(groupMode&&scope.length)drawGrouped(L,scope,mkRow);else scope.forEach(e=>L.append(mkRow(e)));
  n.append(L);
 
