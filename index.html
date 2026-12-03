@@ -370,7 +370,7 @@ const LEVELS=['Scheme','Category','Enquiry','Header','Subject','Topic (Noun)','A
 const SUBJECTS=['SC','PR','SC/PR','Foreigner','Foreigner (Malaysian)','Foreigner (Non-Malaysian)','Anonymous'];
 const KEY='inventory.v1';
 let data={headers:[],notes:{},when:{},stubs:[]};
-let sel=null, open=new Set(), sortDir=1, mode='list', sMode=false; // sMode: sidebar search looks through sentences instead of the hierarchy (hierarchy is the default)
+let sel=null, open=new Set(), sortDir=1, mode='list', sMode=false, jumpTo=null, sCur=null, sHits=[], sIdx=-1; // sMode: sidebar search looks through sentences instead of the hierarchy (hierarchy is the default)
 const FIELDS=['scheme','category','enquiry','header','subject','topic','action'];
 const openSim=new WeakSet();let groupMode=false;const closedF=new Set();const stamp={d:'',m:0,y:0}; // sentence view: grouped toggle, collapsed folders, drafter/month/year kept for the next sentences you add
 
@@ -709,7 +709,7 @@ function renderView(){
   list.forEach((x,i)=>{if(i)m.append(', ');const a=el('a',null,'S'+num.get(x));a.href='#';a.onclick=ev=>{ev.preventDefault();jump(num.get(x))};m.append(a)});
   m.append('›');return m};
  const mkRow=e=>{const s=e.s;
-  const row=el('div','note'),b=el('div','body');b.innerHTML=clean(s.html);row.dataset.sn=num.get(e);
+  const row=el('div','note'),b=el('div','body');b.innerHTML=clean(s.html);row.dataset.sn=num.get(e);row._s=s;
   const mem=s.g&&chains.get(s.g),at=mem?mem.indexOf(e):-1;
   if(mem&&mem.length>1&&at>=0){const pv=mem.slice(0,at),nx=mem.slice(at+1);
    if(pv.length){const l=chMark(pv);b.insertBefore(l,b.firstChild);l.after(' ')}
@@ -733,6 +733,10 @@ function renderView(){
   na.append(eds,cpb,eb,x);const sn=el('span','sno','S'+num.get(e));if(isFaq(s.html))sn.append(el('span','faq','FAQ'));row.append(sn,b,na);return row};
  if(groupMode&&scope.length)drawGrouped(L,scope,mkRow);else scope.forEach(e=>L.append(mkRow(e)));
  n.append(L);
+ if(jumpTo){const tgt=jumpTo;jumpTo=null; // arriving from a sentence search: scroll straight to that sentence and flash it
+  requestAnimationFrame(()=>{const t=[...L.querySelectorAll('.note')].find(r=>r._s===tgt);if(!t)return;
+   const d=t.closest('details');if(d&&!d.open)d.open=true;
+   t.scrollIntoView({block:'center'});t.classList.add('flash');setTimeout(()=>t.classList.remove('flash'),2200)})}
 
  const co=el('div','composer'),tl=el('div','tools');
  const mk=(label,cmd,title,style)=>{const b=el('button',null,label);b.title=title;if(style)b.style.cssText=style;
@@ -1345,26 +1349,29 @@ $('#gq').oninput=()=>{$('#q').value=$('#gq').value;renderTree()};
 /* sentence search: its own box and its own results, kept apart from the hierarchy search */
 const sText=new Map(),SENT_MAX=200;
 const sPlain=h=>{let t=sText.get(h);if(t==null){t=new DOMParser().parseFromString('<div>'+(h||'')+'</div>','text/html').body.textContent.replace(/\s+/g,' ').trim();if(sText.size>20000)sText.clear();sText.set(h,t)}return t};
+// go to a sentence found by the search: open its title, scroll to the sentence and flash it
+function openHit(h){sCur=h.s;sel=h.p;for(let n=1;n<h.p.length;n++)open.add(kOf(h.p.slice(0,n)));
+ jumpTo=h.s;renderView();renderTree();const a=document.querySelector('#tree .srow.sel');if(a)a.scrollIntoView({block:'nearest'});$('#side').classList.remove('open')}
 function renderSent(){
- const t=$('#tree');t.innerHTML='';const toks=parseQ($('#sq').value,false),keys=Object.keys(data.notes);
+ sHits=[];const t=$('#tree');t.innerHTML='';const toks=parseQ($('#sq').value,false),keys=Object.keys(data.notes);
  let total=0;keys.forEach(k=>total+=(data.notes[k]||[]).length);
  if(!total){t.append(el('div','empty','No sentences yet. Add some to a title, or load a saved hierarchy.'));return}
  if(!toks.length){t.append(el('div','empty','Type to search all '+total+' sentence'+(total===1?'':'s')+'. Words match in any order; use "quotes" for an exact phrase.'));return}
  const hits=[];
  keys.forEach(k=>{const p=JSON.parse(k);(data.notes[k]||[]).forEach(s=>{const tx=sPlain(s.html),lo=tx.toLowerCase();
-  if(toks.every(w=>lo.includes(w)))hits.push({p,tx,lo,ps:p.join('\u0001')})})});
+  if(toks.every(w=>lo.includes(w)))hits.push({p,tx,lo,s,ps:p.join('\u0001')})})});
  hits.sort((a,b)=>a.ps.localeCompare(b.ps,undefined,{numeric:true}));
  if(!hits.length){t.append(el('div','empty','No sentences match "'+$('#sq').value.trim()+'".'));return}
- const shown=hits.slice(0,SENT_MAX);
+ const shown=hits.slice(0,SENT_MAX);sHits=shown;
  t.append(el('div','scount',hits.length+' sentence'+(hits.length===1?'':'s')+' found'+(hits.length>shown.length?' (showing the first '+shown.length+'; narrow your search to see the rest)':'')));
  shown.forEach(h=>{
-  const b=el('button','srow'+(sel&&kOf(sel)===kOf(h.p)?' sel':'')),tx=el('div','stxt');
+  const b=el('button','srow'+(h.s===sCur?' sel':'')),tx=el('div','stxt');
   b.title='Open '+h.p.join(' > ');
   let i=Math.min(...toks.map(w=>h.lo.indexOf(w)).filter(x=>x>=0));if(!isFinite(i))i=0;
   const a=Math.max(0,i-60),z=a+240;
   tx.textContent=(a>0?'…':'')+h.tx.slice(a,z)+(z<h.tx.length?'…':'');hlText(tx,toks);
   b.append(el('div','spath',h.p.join(' › ')),tx);
-  b.onclick=()=>{sel=h.p;for(let n=1;n<h.p.length;n++)open.add(kOf(h.p.slice(0,n)));renderView();renderSent();$('#side').classList.remove('open')};
+  b.onclick=()=>{sIdx=shown.indexOf(h);openHit(h)};
   t.append(b)})}
 function setSMode(on){sMode=on;document.body.classList.toggle('sent-search',on);
  $('#q').hidden=on;$('#sq').hidden=!on;
@@ -1424,7 +1431,10 @@ function whenFinder(){
 $('#wf').onclick=whenFinder;
 $('#xw').onclick=exportWordDialog;
 $('#smode').onclick=e=>{const b=e.target.closest('button');if(b)setSMode(b.dataset.s==='s')};
-$('#sq').oninput=()=>{renderSent();$('#tree').scrollTop=0};
+$('#sq').oninput=()=>{sIdx=-1;renderSent();$('#tree').scrollTop=0};
+// Enter jumps to the first match, and each Enter after that goes to the next one (Shift+Enter goes back)
+$('#sq').onkeydown=e=>{if(e.key!=='Enter'||!sHits.length)return;e.preventDefault();
+ sIdx=e.shiftKey?(sIdx<=0?sHits.length-1:sIdx-1):(sIdx+1)%sHits.length;openHit(sHits[sIdx])};
 const flip=()=>{sortDir*=-1;const t=sortDir>0?'A–Z':'Z–A';$('#sort').textContent=t;$('#gsort').textContent=t;renderTree()};
 $('#sort').onclick=flip;$('#gsort').onclick=flip;
 $('#menu').onclick=()=>$('#side').classList.toggle('open');
@@ -1600,7 +1610,10 @@ function hxParas(html,ctx){
    if(r.length&&r[0].t!=null)r[0]={...r[0],t:r[0].t.replace(/^\s+/,'')};
    while(r.length&&(r[r.length-1].br||(r[r.length-1].t!=null&&!r[r.length-1].t.trim())))r.pop();
    if(r.length&&r[r.length-1].t!=null)r[r.length-1]={...r[r.length-1],t:r[r.length-1].t.replace(/\s+$/,'')};
-   if(r.some(x=>x.br||x.t))out.push(cur)}cur=null};
+   // spaces at the edges of a link belong outside it: give each its own plain run so no program can swallow it
+   cur.runs=r.flatMap(x=>{if(!x.url||x.t==null)return [x];const m=/^(\s*)([\s\S]*?)(\s*)$/.exec(x.t),o=[];
+    if(m[1])o.push({t:m[1],b:x.b,i:x.i});if(m[2])o.push({...x,t:m[2]});else if(!m[1]&&!m[3])return [x];if(m[3])o.push({t:m[3],b:x.b,i:x.i});return o});
+   if(cur.runs.some(x=>x.br||x.t))out.push(cur)}cur=null};
  const walk=(n,f,l)=>{
   if(n.nodeType===3){const t=n.nodeValue.replace(/[\s\u00a0]+/g,' ');if(!t)return;if(!cur&&!t.trim())return;
    open(l).runs.push({t,b:f.b,i:f.i,u:f.u,url:f.url});return}
