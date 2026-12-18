@@ -283,6 +283,9 @@ body.tpl-mode .inv-only,body.tpl-mode #menu{display:none!important}
 .lk-row a{color:var(--sand);overflow-wrap:anywhere}
 .lk-url{font-size:12px;color:var(--beige2);overflow-wrap:anywhere;margin-top:2px}
 .lk-n{position:absolute;right:12px;top:10px;font-size:12px;color:var(--beige2)}
+.lk-ed input{display:block;width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line);border-radius:3px;padding:6px 9px;color:var(--beige);font:inherit;font-size:14px}
+.lk-ed input+input{margin-top:5px;font-size:12px;color:var(--beige2)}
+.lk-ed.lk-changed input{border-color:var(--sand)}
 @media(max-width:760px){
  #tplside{position:fixed;inset:var(--hh,54px) 0 0 0;width:auto;z-index:5;transform:translateX(-100%);transition:transform .2s}
  #tplside.open{transform:none}
@@ -315,6 +318,7 @@ body.tpl-mode .inv-only,body.tpl-mode #menu{display:none!important}
   <div class="side-h">
    <button class="btn pri sm" id="add">Add header</button>
    <button class="btn sm" id="bulk" title="Change every header from one subject to another">Change subjects</button>
+   <button class="btn sm" id="elinks" title="Change the text and address of every hyperlink in all loaded sentences">Edit links</button>
    <button class="btn sm" id="wf" title="Find, review and delete the 'When to use' text on each category">When to use</button>
    <button class="btn sm" id="xw" title="Export the hierarchy and its sentences to a Word document">Export Word</button>
    <button class="btn sm" id="expand">Expand all</button>
@@ -1435,6 +1439,74 @@ $('#sq').oninput=()=>{sIdx=-1;renderSent();$('#tree').scrollTop=0};
 // Enter jumps to the first match, and each Enter after that goes to the next one (Shift+Enter goes back)
 $('#sq').onkeydown=e=>{if(e.key!=='Enter'||!sHits.length)return;e.preventDefault();
  sIdx=e.shiftKey?(sIdx<=0?sHits.length-1:sIdx-1):(sIdx+1)%sHits.length;openHit(sHits[sIdx])};
+// every hyperlink in every loaded sentence, grouped by its text + address, so they can all be changed in one go
+function allLinks(){const by=new Map();
+ Object.keys(data.notes).forEach(k=>(data.notes[k]||[]).forEach(s=>{
+  if(!/<a\b/i.test(s.html))return;
+  const d=new DOMParser().parseFromString('<div>'+s.html+'</div>','text/html').body.firstChild;
+  d.querySelectorAll('a[href]').forEach(a=>{const t=a.textContent,u=a.getAttribute('href'),id=t+'\u0001'+u;
+   let e=by.get(id);if(!e){e={id,text:t,url:u,n:0,sents:new Set()};by.set(id,e)}e.n++;e.sents.add(s)})}));
+ return [...by.values()].sort((a,b)=>a.text.localeCompare(b.text,undefined,{numeric:true,sensitivity:'base'}))}
+const fixUrl=u=>{u=String(u||'').trim();return u&&!/^(https?:|mailto:)/i.test(u)?'https://'+u:u};
+// change the words inside a link without losing bold or underline wrapped around them
+function setLinkText(a,t){let n=a;while(n.childNodes.length===1&&n.firstChild.nodeType===1)n=n.firstChild;n.textContent=t}
+function applyLinkChanges(ch){ // ch: Map(text+\u0001+url -> {text,url}); returns what was touched
+ let ls=0,ss=0,dn=0;const touched=new Set();
+ Object.keys(data.notes).forEach(k=>(data.notes[k]||[]).forEach(s=>{
+  if(!/<a\b/i.test(s.html))return;
+  const d=new DOMParser().parseFromString('<div>'+s.html+'</div>','text/html').body.firstChild;let any=false;
+  d.querySelectorAll('a[href]').forEach(a=>{const c=ch.get(a.textContent+'\u0001'+a.getAttribute('href'));if(!c)return;
+   if(c.url!==a.getAttribute('href'))a.setAttribute('href',c.url);
+   if(c.text!==a.textContent)setLinkText(a,c.text);
+   any=true;ls++});
+  if(any){s.html=tidy(clean(d.innerHTML));ss++;touched.add(k);s.__ch=1}}));
+ touched.forEach(k=>{const arr=data.notes[k],seen=new Set();
+  for(let i=0;i<arr.length;i++){const x=exactKey(arr[i].html);
+   if(seen.has(x)&&(arr[i].__ch||arr.some((o,j)=>j<i&&o.__ch&&exactKey(o.html)===x))){arr.splice(i,1);i--;dn++;continue}
+   seen.add(x)}});
+ Object.values(data.notes).forEach(l=>(l||[]).forEach(s=>{delete s.__ch}));
+ return {ls,ss,dn}}
+function editLinks(){
+ const list0=allLinks();
+ const w=el('div'),info=el('div','lk-info'),top=el('div','lk-top'),fr=el('div','lk-top'),box=el('div','lk-list');
+ const tot=list0.reduce((a,e)=>a+e.n,0),sc=new Set();list0.forEach(e=>e.sents.forEach(s=>sc.add(s)));
+ info.textContent=list0.length?`${list0.length} unique link${list0.length===1?'':'s'} · ${tot} in total · in ${sc.size} sentence${sc.size===1?'':'s'}. Edit the text or address of any link below. It changes everywhere that link is used.`:'There are no hyperlinks in the sentences that are loaded.';
+ const q=el('input');q.type='search';q.placeholder='Filter these links';q.autocomplete='off';q.setAttribute('aria-label','Filter links');top.append(q);
+ const f1=el('input'),f2=el('input'),fs=el('select'),fb=el('button','btn sm','Fill in replacements');
+ f1.type='search';f2.type='text';f1.placeholder='Find';f2.placeholder='Replace with';f1.autocomplete=f2.autocomplete='off';f1.setAttribute('aria-label','Find');f2.setAttribute('aria-label','Replace with');
+ f2.style.cssText=f1.style.cssText='flex:1 1 150px;background:var(--ink);border:1px solid var(--line);border-radius:3px;padding:7px 10px;color:var(--beige)';
+ [['Link text','t'],['Link address','u'],['Both','b']].forEach(([l,v])=>fs.append(new Option(l,v)));fs.setAttribute('aria-label','Where to look');
+ fr.append(f1,f2,fs,fb);
+ const rows=list0.map(e=>{const row=el('div','lk-row lk-ed'),ti=el('input'),ui=el('input');
+  ti.type='text';ui.type='text';ti.value=e.text;ui.value=e.url;ti.setAttribute('aria-label','Link text');ui.setAttribute('aria-label','Link address');ui.spellcheck=false;
+  row.append(ti,ui);if(e.n>1)row.append(el('span','lk-n','×'+e.n));box.append(row);
+  return {e,row,ti,ui,hay:(e.text+' '+e.url).toLowerCase()}});
+ if(!rows.length)box.append(el('div','empty','No hyperlinks found.'));
+ const chg=r=>r.ti.value!==r.e.text||fixUrl(r.ui.value)!==r.e.url;
+ let close;const ok=el('button','btn pri','Apply'),cl=el('button','btn','Cancel');cl.onclick=()=>close();
+ const sync=()=>{let n=0;rows.forEach(r=>{const c=chg(r);if(c)n++;r.row.classList.toggle('lk-changed',c)});
+  ok.textContent=n?`Apply ${n} change${n===1?'':'s'}`:'Apply';ok.disabled=!n};
+ q.oninput=()=>{const t=q.value.trim().toLowerCase();rows.forEach(r=>r.row.hidden=!!t&&!r.hay.includes(t))};
+ rows.forEach(r=>{r.ti.oninput=r.ui.oninput=sync});
+ fb.onclick=()=>{const a=f1.value;if(!a){toast('Type what to find');return}
+  const re=new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'),b=f2.value;let n=0;
+  rows.forEach(r=>{if(r.row.hidden)return;let hit=false;
+   if(fs.value!=='u'&&re.test(r.ti.value)){re.lastIndex=0;r.ti.value=r.ti.value.replace(re,()=>b);hit=true}re.lastIndex=0;
+   if(fs.value!=='t'&&re.test(r.ui.value)){re.lastIndex=0;r.ui.value=r.ui.value.replace(re,()=>b);hit=true}re.lastIndex=0;
+   if(hit)n++});
+  toast(n?`Filled in ${n} link${n===1?'':'s'}. Check them, then Apply.`:'No matches');sync()};
+ ok.onclick=()=>{const ch=new Map();
+  for(const r of rows){if(!chg(r))continue;const t=r.ti.value,u=fixUrl(r.ui.value);
+   if(!t.trim()){toast('A link needs some text');r.ti.focus();return}
+   if(!u||!/^(https?:\/\/\S+|mailto:\S+)$/i.test(u)){toast('Check the address: it must be a web address or an email link');r.ui.focus();return}
+   ch.set(r.e.id,{text:t,url:u})}
+  if(!ch.size)return;
+  const r=applyLinkChanges(ch);close();
+  persist(`Changed ${ch.size} hyperlink${ch.size===1?'':'s'} (${r.ls} use${r.ls===1?'':'s'}) in ${r.ss} sentence${r.ss===1?'':'s'}`+(r.dn?`; ${r.dn} became identical to another sentence and was merged`:''));
+  renderTree();renderView();toast(`Updated ${r.ls} link${r.ls===1?'':'s'} in ${r.ss} sentence${r.ss===1?'':'s'}`+(r.dn?` · merged ${r.dn} duplicate${r.dn===1?'':'s'}`:''))};
+ w.append(info);if(rows.length)w.append(top,fr);w.append(box);
+ close=modal('Edit all hyperlinks',w,[cl,ok],'wide');sync();ok.disabled=true}
+$('#elinks').onclick=editLinks;
 const flip=()=>{sortDir*=-1;const t=sortDir>0?'A–Z':'Z–A';$('#sort').textContent=t;$('#gsort').textContent=t;renderTree()};
 $('#sort').onclick=flip;$('#gsort').onclick=flip;
 $('#menu').onclick=()=>$('#side').classList.toggle('open');
