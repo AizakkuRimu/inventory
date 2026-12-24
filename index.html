@@ -299,6 +299,22 @@ body.tpl-mode .inv-only,body.tpl-mode #menu{display:none!important}
  .grid{grid-template-columns:1fr}
 }
 @media(prefers-reduced-motion:reduce){aside{transition:none}}
+#qs{width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--ink);color:var(--beige)}
+#qs[open]{display:flex;flex-direction:column}
+.qs-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--panel)}
+.qs-bar h2{margin:0 auto 0 0;font:600 20px var(--serif);color:var(--sand)}
+.qs-bar select,#qs input{background:var(--ink);border:1px solid var(--line);border-radius:3px;padding:6px 8px;min-width:0}
+.qs-bar select{flex:1 1 150px}
+.qs-subs{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
+.qs-main{flex:1;display:flex;min-height:0}
+.qs-words{width:320px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--line);padding:10px;gap:8px;min-height:0}
+#qsWords{overflow-y:auto;display:flex;flex-wrap:wrap;align-content:flex-start;gap:6px}
+#qsList{flex:1;overflow-y:auto;padding:10px 18px;min-width:0}
+.qs-row{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}
+.qs-row .btn{flex:none;min-width:70px}
+#qsList .srow{flex:1;min-width:0;border-radius:0;font:16px/1.45 var(--serif)}
+#qsList small{display:block;font:12px var(--sans);color:var(--beige2)}
+@media(max-width:700px){.qs-main{flex-direction:column}.qs-words{width:auto;max-height:36%;border-right:0;border-bottom:1px solid var(--line)}}
 </style>
 </head>
 <body>
@@ -307,6 +323,7 @@ body.tpl-mode .inv-only,body.tpl-mode #menu{display:none!important}
  <div class="brand"><svg class="logo" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#121110"/><rect x="2" y="2" width="60" height="60" rx="12" fill="none" stroke="#d8ccb2" stroke-opacity=".35" stroke-width="2"/><path d="M22 32H30M30 18V46M30 18H38M30 32H38M30 46H38" fill="none" stroke="#a89d86" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="9" y="26" width="13" height="12" rx="2.5" fill="#d8ccb2"/><rect x="38" y="13" width="17" height="10" rx="2.5" fill="#a89d86"/><rect x="38" y="27" width="17" height="10" rx="2.5" fill="#efe6d2"/><rect x="38" y="41" width="17" height="10" rx="2.5" fill="#a89d86"/></svg>Inventory</div>
  <nav class="tabs"><button id="tabInv" class="on">Inventory</button><button id="tabTpl">FAQs</button></nav>
  <button class="info" id="info" aria-label="Last saved and recent changes" title="Last saved and recent changes">i</button>
+ <button class="btn pri inv-only" id="qsBtn">Quick search</button>
  <button class="btn inv-only" id="mode">Tree mode</button>
  <button class="btn inv-only" id="hLoad">Load hierarchy</button>
  <button class="btn inv-only" id="hSave">Save hierarchy</button>
@@ -369,6 +386,18 @@ body.tpl-mode .inv-only,body.tpl-mode #menu{display:none!important}
  </div>
 </section>
 <div id="infop" hidden role="dialog" aria-label="Save activity"></div>
+<dialog id="qs" aria-label="Quick search">
+ <div class="qs-bar">
+  <h2>Quick search</h2>
+  <button class="btn sm" id="qsClear">Clear filters</button><button class="btn sm" id="qsX">Close</button>
+  <div class="qs-subs" id="qsSubs"></div>
+  <select id="qs_s" aria-label="Scheme"></select><select id="qs_c" aria-label="Category"></select><select id="qs_e" aria-label="Enquiry"></select>
+ </div>
+ <div class="qs-main">
+  <div class="qs-words"><input id="qsQ" type="search" placeholder="Find a word" aria-label="Find a word" autocomplete="off"><div id="qsWords"></div></div>
+  <div id="qsList"></div>
+ </div>
+</dialog>
 <script>
 const LEVELS=['Scheme','Category','Enquiry','Header','Subject','Topic (Noun)','Action (Verb)','Enquiry / Request'];
 const SUBJECTS=['SC','PR','SC/PR','Foreigner','Foreigner (Malaysian)','Foreigner (Non-Malaysian)','Anonymous'];
@@ -1083,7 +1112,7 @@ function loadNotes(){loadBox('Load sentence list','Each list remembers its chain
 /* chain text, duplicate, rename */
 function body(p){let s='';if(p[4])s=p[4];if(p[3])s+=(s?' - ':'')+p[3];if(p[5])s+=' : '+p[5];if(p[6])s+=' | '+p[6];if(p[7])s+=' ('+p[7]+')';return s}
 function fullText(p){const h=p.slice(0,3).join(' > '),b=body(p);return b?h+' | '+b:h}
-async function copyText(t){try{await navigator.clipboard.writeText(t)}catch(e){const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();document.execCommand('copy');a.remove()}}
+async function copyText(t){try{await navigator.clipboard.writeText(t)}catch(e){const a=document.createElement('textarea');a.value=t;(document.querySelector('#qs[open]')||document.body).append(a);a.select();document.execCommand('copy');a.remove()}}
 function confirmBox(msg,yes){const p=el('p',null,msg);let close;const ok=el('button','btn pri','Delete'),cl=el('button','btn','Cancel');cl.onclick=()=>close();ok.onclick=()=>{close();yes()};close=modal('Please confirm',p,[cl,ok])}
 const under=(h,p,n)=>pathOf(h).slice(0,n).every((x,i)=>x===p[i]);
 function pre(a,b){return b.length<=a.length&&b.every((x,i)=>a[i]===x)}
@@ -1822,6 +1851,51 @@ $('#tfile').onchange=async e=>{for(const f of e.target.files){try{const d=await 
 
 const hh=()=>document.documentElement.style.setProperty('--hh',$('header.top').offsetHeight+'px');hh();addEventListener('resize',hh);
 restore();renderTree();renderView();
+
+/* Quick search: full-screen list of every hierarchy line (the text after the first "|") */
+const qsF={s:'',c:'',e:'',subj:'',word:''};
+const qsWordsOf=h=>`${h.header} ${h.topic}`.match(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu)||[];
+const qsAz=(a,b)=>a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'});
+const qsUniq=a=>[...new Set(a)].sort(qsAz);
+function qsDraw(){
+ let rows=data.headers;
+ [['s','scheme','All schemes'],['c','category','All categories'],['e','enquiry','All enquiries']].forEach(([k,f,all])=>{
+  const opts=qsUniq(rows.map(h=>h[f])),box=$('#qs_'+k);
+  if(!opts.includes(qsF[k]))qsF[k]='';
+  box.replaceChildren(new Option(all,''),...opts.map(o=>new Option(o,o)));box.value=qsF[k];
+  if(qsF[k])rows=rows.filter(h=>h[f]===qsF[k])});
+ const chip=(text,on,fn)=>{const b=el('button','btn sm'+(on?' pri':''),text);b.setAttribute('aria-pressed',on);b.onclick=fn;return b};
+ const subs=qsUniq(rows.map(h=>h.subject));if(!subs.includes(qsF.subj))qsF.subj='';
+ $('#qsSubs').replaceChildren(...['',...subs].map(x=>chip(x||'All subjects',qsF.subj===x,()=>{qsF.subj=x;qsDraw()})));
+ if(qsF.subj)rows=rows.filter(h=>h.subject===qsF.subj);
+ const words=new Map();rows.forEach(h=>qsWordsOf(h).forEach(w=>{const k=w.toLowerCase();if(!words.has(k))words.set(k,w)}));
+ if(!words.has(qsF.word))qsF.word='';
+ const q=$('#qsQ').value.trim().toLowerCase();
+ $('#qsWords').replaceChildren(...[...words.keys()].sort(qsAz).filter(k=>k.includes(q)||k===qsF.word).map(k=>chip(words.get(k),qsF.word===k,()=>{qsF.word=qsF.word===k?'':k;qsDraw()})));
+ if(qsF.word)rows=rows.filter(h=>qsWordsOf(h).some(w=>w.toLowerCase()===qsF.word));
+ const seen=new Map();rows.forEach(h=>{const p=pathOf(h);seen.set(kOf(p),p)});
+ const list=[...seen.values()].sort((a,b)=>qsAz(body(a),body(b)));
+ $('#qsList').replaceChildren(el('div','scount',list.length+(list.length===1?' result':' results')),...list.map(p=>{
+  const b=el('button','srow',body(p));b.append(el('small',null,p.slice(0,3).join(' > ')));b.onclick=()=>qsJump(p);
+  const c=el('button','btn sm','Copy');c.setAttribute('aria-label','Copy '+body(p));
+  c.onclick=async()=>{await copyText(body(p));c.textContent='Copied';setTimeout(()=>c.textContent='Copy',1500)};
+  const row=el('div','qs-row');row.append(b,c);return row}));
+}
+function qsJump(p){
+ $('#qs').close();
+ if(mode==='graph')$('#mode').click();
+ if(sMode)setSMode(false);
+ $('#q').value='';sel=p;
+ for(let i=1;i<p.length;i++)open.add(kOf(p.slice(0,i)));
+ renderTree();renderView();
+ if(matchMedia('(max-width:760px)').matches)$('#side').classList.add('open');
+ requestAnimationFrame(()=>{const r=document.querySelector('#tree .row.sel');if(r){r.scrollIntoView({block:'center'});r.querySelector('.lab').focus({preventScroll:true})}});
+}
+$('#qsBtn').onclick=()=>{$('#qs').showModal();qsDraw()};
+$('#qsX').onclick=()=>$('#qs').close();
+$('#qsQ').oninput=qsDraw;
+['s','c','e'].forEach(k=>$('#qs_'+k).onchange=e=>{qsF[k]=e.target.value;qsDraw()});
+$('#qsClear').onclick=()=>{Object.keys(qsF).forEach(k=>qsF[k]='');$('#qsQ').value='';qsDraw()};
 </script>
 <script src="guide.js"></script>
 <script src="quiz.js"></script>
