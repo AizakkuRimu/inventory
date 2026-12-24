@@ -394,7 +394,7 @@ body.tpl-mode .inv-only,body.tpl-mode #menu{display:none!important}
   <select id="qs_s" aria-label="Scheme"></select><select id="qs_c" aria-label="Category"></select><select id="qs_e" aria-label="Enquiry"></select>
  </div>
  <div class="qs-main">
-  <div class="qs-words"><input id="qsQ" type="search" placeholder="Find a word" aria-label="Find a word" autocomplete="off"><div id="qsWords"></div></div>
+  <div class="qs-words"><input id="qsQ" type="search" placeholder="Type one or more words" aria-label="Type one or more words" autocomplete="off"><div id="qsWords"></div></div>
   <div id="qsList"></div>
  </div>
 </dialog>
@@ -1853,8 +1853,8 @@ const hh=()=>document.documentElement.style.setProperty('--hh',$('header.top').o
 restore();renderTree();renderView();
 
 /* Quick search: full-screen list of every hierarchy line (the text after the first "|") */
-const qsF={s:'',c:'',e:'',subj:'',word:''};
-const qsWordsOf=h=>`${h.header} ${h.topic}`.match(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu)||[];
+const qsF={s:'',c:'',e:'',subj:'',words:[]};
+const qsWordsOf=h=>body(pathOf(h)).match(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu)||[];
 const qsAz=(a,b)=>a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'});
 const qsUniq=a=>[...new Set(a)].sort(qsAz);
 function qsDraw(){
@@ -1868,11 +1868,15 @@ function qsDraw(){
  const subs=qsUniq(rows.map(h=>h.subject));if(!subs.includes(qsF.subj))qsF.subj='';
  $('#qsSubs').replaceChildren(...['',...subs].map(x=>chip(x||'All subjects',qsF.subj===x,()=>{qsF.subj=x;qsDraw()})));
  if(qsF.subj)rows=rows.filter(h=>h.subject===qsF.subj);
+ // every typed word and every tapped word must be in the line
+ const terms=$('#qsQ').value.toLowerCase().split(/\s+/).filter(Boolean);
+ rows=rows.filter(h=>{const t=body(pathOf(h)).toLowerCase(),w=qsWordsOf(h).map(x=>x.toLowerCase());
+  return terms.every(x=>t.includes(x))&&qsF.words.every(x=>w.includes(x))});
  const words=new Map();rows.forEach(h=>qsWordsOf(h).forEach(w=>{const k=w.toLowerCase();if(!words.has(k))words.set(k,w)}));
- if(!words.has(qsF.word))qsF.word='';
- const q=$('#qsQ').value.trim().toLowerCase();
- $('#qsWords').replaceChildren(...[...words.keys()].sort(qsAz).filter(k=>k.includes(q)||k===qsF.word).map(k=>chip(words.get(k),qsF.word===k,()=>{qsF.word=qsF.word===k?'':k;qsDraw()})));
- if(qsF.word)rows=rows.filter(h=>qsWordsOf(h).some(w=>w.toLowerCase()===qsF.word));
+ qsF.words.forEach(k=>{if(!words.has(k))words.set(k,k)});
+ $('#qsWords').replaceChildren(...[...words.keys()].sort(qsAz).map(k=>chip(words.get(k),qsF.words.includes(k),()=>{
+  if(qsF.words.includes(k))qsF.words=qsF.words.filter(x=>x!==k);else{qsF.words.push(k);$('#qsQ').value=''}
+  qsDraw()})));
  const seen=new Map();rows.forEach(h=>{const p=pathOf(h);seen.set(kOf(p),p)});
  const list=[...seen.values()].sort((a,b)=>qsAz(body(a),body(b)));
  $('#qsList').replaceChildren(el('div','scount',list.length+(list.length===1?' result':' results')),...list.map(p=>{
@@ -1895,7 +1899,7 @@ $('#qsBtn').onclick=()=>{$('#qs').showModal();qsDraw()};
 $('#qsX').onclick=()=>$('#qs').close();
 $('#qsQ').oninput=qsDraw;
 ['s','c','e'].forEach(k=>$('#qs_'+k).onchange=e=>{qsF[k]=e.target.value;qsDraw()});
-$('#qsClear').onclick=()=>{Object.keys(qsF).forEach(k=>qsF[k]='');$('#qsQ').value='';qsDraw()};
+$('#qsClear').onclick=()=>{Object.assign(qsF,{s:'',c:'',e:'',subj:'',words:[]});$('#qsQ').value='';qsDraw()};
 </script>
 <script src="guide.js"></script>
 <script src="quiz.js"></script>
