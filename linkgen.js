@@ -15,13 +15,14 @@ body.lg-mode .inv-only,body.lg-mode #menu{display:none!important}
 #lgOut{margin-top:22px}
 .lg-src select{background:var(--ink);color:var(--beige);border:1px solid var(--line);border-radius:3px}
 .lg-maybe{text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
+.lg-show a::after{content:' (' attr(href) ')';font-size:12px;opacity:.75;word-break:break-all}
 .lg-opt small{display:block;opacity:.75;font-size:12px}`;document.head.append(st);
 
 const sec=el('section');sec.id='lg';
 sec.innerHTML=`<div class="lg-in"><h2>Template Link Generator</h2>
 <p>Paste your text, then press Generate. Links already in your text are kept.</p>
 <div class="composer"><div id="lgIn" class="lg-box" contenteditable="true" aria-label="Your text" data-ph="Paste any text here…"></div>
-<div class="lg-src"><span>Take links from:</span><label><input type="checkbox" id="lgS" checked> Inventory sentences</label><label><input type="checkbox" id="lgF" checked> FAQ files</label><button class="btn sm" id="lgLoad">Load all</button><label>Single or generic words need <select id="lgMin"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select> matching words</label></div>
+<div class="lg-src"><span>Take links from:</span><label><input type="checkbox" id="lgS" checked> Inventory sentences</label><label><input type="checkbox" id="lgF" checked> FAQ files</label><button class="btn sm" id="lgLoad">Load all</button><label>Single or generic words need <select id="lgMin"><option>0</option><option selected>1</option><option>2</option><option>3</option></select> matching keywords</label><label><input type="checkbox" id="lgShow"> Show full links in brackets</label></div>
 <div class="foot"><button class="btn" id="lgClear">Clear</button><button class="btn pri" id="lgGo">Generate</button></div></div>
 <div id="lgOut" hidden><p id="lgInfo" role="status"></p><div class="composer"><div id="lgRes" class="lg-box" aria-label="Linked text"></div><div class="foot"><button class="btn" id="lgSel">Link selected text</button><button class="btn pri" id="lgCopy">Copy text with links</button></div></div></div></div>`;
 document.body.insertBefore(sec,$('#tpl'));
@@ -40,6 +41,7 @@ box.addEventListener('paste',e=>{e.preventDefault();const cd=e.clipboardData,h=c
 box.oninput=()=>{out.hidden=true};
 $('#lgS').onchange=$('#lgF').onchange=box.oninput;
 sec.addEventListener('change',e=>{if(e.target.id==='lgMin')out.hidden=true});
+$('#lgShow').onchange=e=>res.classList.toggle('lg-show',e.target.checked);
 $('#lgClear').onclick=()=>{box.innerHTML='';res.innerHTML='';out.hidden=true;box.focus()};
 $('#lgLoad').onclick=()=>$('#aLoad').click();
 
@@ -48,11 +50,11 @@ const norm=s=>s.toLowerCase().replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u2
 const words=t=>[...t.matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu)].map(x=>({w:norm(x[0]),s:x.index,e:x.index+x[0].length}));
 // every template link is stored with the words before and after it on the same line
 function dictionary(useS,useF){const map=new Map();
- const add=(text,url,from,left=[],right=[])=>{const k=norm(text||'');if(k.length<2||!/^(https?:|mailto:)/i.test(url||''))return;
-  if(!map.has(k))map.set(k,new Map());const m=map.get(k);if(!m.has(url))m.set(url,{from:new Set(),text:new Set(),ctx:[]});const e=m.get(url);e.from.add(from);e.text.add(text.trim());e.ctx.push({left,right})};
+ const add=(text,url,from,ctx={sent:new Set(),line:new Set()})=>{const k=norm(text||'');if(k.length<2||!/^(https?:|mailto:)/i.test(url||''))return;
+  if(!map.has(k))map.set(k,new Map());const m=map.get(k);if(!m.has(url))m.set(url,{from:new Set(),text:new Set(),ctx:[]});const e=m.get(url);e.from.add(from);e.text.add(text.trim());e.ctx.push(ctx)};
  const scan=(html,from,seen)=>{let text='',links=[],open=null;
   const flush=()=>{const w=words(text);links.forEach(l=>{const t=text.slice(l.s,l.e);if(seen)seen.add(norm(t)+' '+l.url);
-    add(t,l.url,from,w.filter(x=>x.e<=l.s).map(x=>x.w),w.filter(x=>x.s>=l.e).map(x=>x.w))});text='';links=[];open=null};
+    add(t,l.url,from,context(text,w,l.s,l.e))});text='';links=[];open=null};
   (function walk(n){n.childNodes.forEach(c=>{if(c.nodeType===3){text+=c.nodeValue;return}if(c.nodeType!==1)return;
    const block=/^(BR|DIV|P|LI|UL|OL)$/.test(c.tagName);if(block)flush();
    const s=text.length;walk(c);
@@ -67,9 +69,8 @@ function dictionary(useS,useF){const map=new Map();
   while(a<b&&FILLER.has(w[a].w))a++;while(b>a&&FILLER.has(w[b-1].w))b--;
   if(a>=b||(a===0&&b===w.length))return;const short=k.slice(w[a].s,w[b-1].e);if(short.length<3)return;
   if(!map.has(short))map.set(short,new Map());const to=map.get(short);
-  m.forEach((e,url)=>{const extra={left:w.slice(0,a).map(x=>x.w),right:w.slice(b).map(x=>x.w)};
-   const t=to.get(url)||{from:new Set(),text:new Set(),ctx:[]};e.from.forEach(x=>t.from.add(x));e.text.forEach(x=>t.text.add(x));
-   e.ctx.forEach(c=>t.ctx.push({left:c.left.concat(extra.left),right:extra.right.concat(c.right)}));to.set(url,t)})});
+  m.forEach((e,url)=>{const t=to.get(url)||{from:new Set(),text:new Set(),ctx:[]};e.from.forEach(x=>t.from.add(x));e.text.forEach(x=>t.text.add(x));
+   t.ctx.push(...e.ctx);to.set(url,t)})});
  return map}
 
 // longest phrases first, whole words only
@@ -89,27 +90,33 @@ function findMatches(root,re){const found=[];
   for(const m of text.matchAll(re)){const s=m.index,e=s+m[0].length,a=at(s),b=at(e,true);
    const r=document.createRange();r.setStart(...a);r.setEnd(...b);
    if(a[0].parentElement.closest('a')||b[0].parentElement.closest('a')||r.cloneContents().querySelector('a'))continue;
-   found.push({k:norm(m[0]),a,b,left:w.filter(x=>x.e<=s).map(x=>x.w),right:w.filter(x=>x.s>=e).map(x=>x.w),
+   found.push({k:norm(m[0]),a,b,...context(text,w,s,e),
     show:(s>60?'…':'')+text.slice(Math.max(0,s-60),s)+'['+m[0]+']'+text.slice(e,e+60)+(e+60<text.length?'…':'')})}});
  return found}
 
-// words near the link count even when they are on the other side of it or in a different order
 const FILLER=new Set('a an the this that these those our your my here click please see'.split(' '));
 const GENERIC=new Set('a the this that our your click here link read more see visit view website page form at on to'.split(' '));
-const STOP=new Set('a an the this that these those is are be to of for on in at and or with you your our we i it as by from can will may please'.split(' '));
-const stem=w=>w.length>3?w.replace(/s$/,''):w;
-function score(f,entry){const n=words(f.k).length,near=(l,r)=>new Set([...l.slice(-12),...r.slice(0,12)].filter(w=>!STOP.has(w)).map(stem));
- const mine=near(f.left,f.right);let count=n,rank=0;
- for(const c of entry.ctx){let l=0,r=0;
-  while(l<f.left.length&&l<c.left.length&&f.left[f.left.length-1-l]===c.left[c.left.length-1-l])l++;
-  while(r<f.right.length&&r<c.right.length&&f.right[r]===c.right[r])r++;
-  const shared=[...near(c.left,c.right)].filter(w=>mine.has(w)).length,run=n+l+r;
-  count=Math.max(count,run,n+shared);rank=Math.max(rank,2*(l+r)+shared)}
- return {count,rank}}
-const ranked=(f,m)=>[...m].map(([url,e])=>({url,e,...score(f,e)})).sort((a,b)=>b.rank-a.rank);
-// links to use automatically; several means "ask", none means leave unlinked
+const STOP=new Set(("a about above after again all also am an and any are aren't as at be because been before being below between both but by can can't cannot could did do does doing don't down during each few for from further get had has have having he her here here's hers him his how i i'm if in into is isn't it it's its itself just kindly let may me might more most must my no nor not now of off on once only or other our ours out over own please refer same see she should so some such than that that's the their theirs them then there there's these they they're this those through to too under until up upon us very via was we we'll we're were what when where which while who whom why will with would you you'll you're your yours click link read below visit view find check dear hi hello thank thanks regards").split(' '));
+const stem=w=>{w=w.replace(/['’]s$/,'');return w.length>4?w.replace(/ies$/,'y').replace(/(ing|ed)$/,'').replace(/([^s])s$/,'$1'):w.length>3?w.replace(/([^s])s$/,'$1'):w};
+const keys=list=>new Set(list.filter(w=>w.length>1&&!STOP.has(w)).map(stem));
+// the sentence around a position, and the whole line, as keywords
+function context(text,all,s,e){let a=0,b=text.length;
+ for(const m of text.matchAll(/[.!?;]+(?=\s|$)/g)){const end=m.index+m[0].length;if(end<=s)a=end;else if(m.index>=e){b=m.index;break}}
+ const out=all.filter(x=>x.e<=s||x.s>=e);
+ return {sent:keys(out.filter(x=>x.s>=a&&x.e<=b).map(x=>x.w)),line:keys(out.map(x=>x.w))}}
+// rank the links of one phrase: rarer keywords (not shared by the other links) count more
+function ranked(f,m){const extra=new Map([...m].map(([url,e])=>[url,keys(words([...e.from].join(' ')+' '+url.replace(/^https?:\/\/[^/]+/,'').replace(/[^\p{L}\p{N}]+/gu,' ')).map(x=>x.w))]));
+ const df=new Map();m.forEach((e,url)=>{const all=new Set(extra.get(url));e.ctx.forEach(c=>c.line.forEach(w=>all.add(w)));all.forEach(w=>df.set(w,(df.get(w)||0)+1))});
+ const mine=new Set([...f.sent,...f.line]);
+ return [...m].map(([url,e])=>{let rank=0,hits=[];
+  for(const c of e.ctx){let total=0;const h=[];
+   mine.forEach(w=>{const near=f.sent.has(w)?1:.3,theirs=c.sent.has(w)?1:c.line.has(w)?.4:extra.get(url).has(w)?.5:0;
+    if(theirs){total+=near*theirs/df.get(w)**2;h.push(w)}});
+   if(total>rank){rank=total;hits=h}}
+  return {url,e,rank,hits,count:hits.length}}).sort((a,b)=>b.rank-a.rank)}
+// links to use automatically; several means "ask", none means leave as a dotted word
 function bestFit(f,list,min){const w=words(f.k),weak=w.length<2||w.every(x=>GENERIC.has(x.w));
- const ok=list.filter(x=>!weak||x.count>=min);return ok.filter(x=>x.rank===ok[0].rank)}
+ const ok=list.filter(x=>!weak||x.count>=min);return ok.filter(x=>ok[0].rank-x.rank<.05)}
 
 // picker: suggestions first, and the search box looks through every template link
 function choose(phrase,suggest,map,note){return new Promise(done=>{
@@ -118,8 +125,9 @@ function choose(phrase,suggest,map,note){return new Promise(done=>{
  const w=el('div'),q=el('input'),list=el('div','pick');q.type='search';q.placeholder='Search all links by wording, address or title';q.setAttribute('aria-label','Search all links');q.style.cssText='width:100%;background:var(--ink);border:1px solid var(--line);border-radius:3px;padding:7px 10px;color:var(--beige)';
  w.append(el('p',null,note),q,list);let close;const end=v=>{close();done(v)};
  const hay=(url,e)=>(url+' '+[...e.text].join(' ')+' '+[...e.from].join(' ')).toLowerCase();
+ const hit=new Map(suggest.map(x=>[x.url,x.hits]));
  const row=(url,e)=>{const b=el('button','opt lg-opt',[...e.text].slice(0,3).join(' / ')||url),where=[...e.from];
-  b.append(el('small',null,url),el('small',null,where.slice(0,2).join('; ')+(where.length>2?` and ${where.length-2} more`:'')));b.onclick=()=>end(url);list.append(b)};
+  b.append(el('small',null,url),el('small',null,where.slice(0,2).join('; ')+(where.length>2?` and ${where.length-2} more`:'')));if(hit.get(url)?.length)b.append(el('small',null,'Matched words: '+hit.get(url).join(', ')));b.onclick=()=>end(url);list.append(b)};
  const draw=()=>{list.replaceChildren();const t=q.value.toLowerCase().split(/\s+/).filter(Boolean);
   if(t.length)all.forEach((e,url)=>{if(t.every(x=>hay(url,e).includes(x)))row(url,e)});
   else{const seen=new Set();suggest.forEach(x=>{seen.add(x.url);row(x.url,all.get(x.url))});
@@ -134,8 +142,8 @@ function choose(phrase,suggest,map,note){return new Promise(done=>{
 let lastMap=new Map(),info=new WeakMap();
 function mark(url,content,data){const a=el(url?'a':'span',url?null:'lg-maybe');if(url){a.href=url;a.target='_blank';a.rel='noopener noreferrer'}a.append(content);info.set(a,data);return a}
 res.addEventListener('click',async e=>{const t=e.target.closest('a,.lg-maybe');if(!t)return;e.preventDefault();if(!getSelection().isCollapsed)return;
- const d=info.get(t)||{k:norm(t.textContent),list:[]};
- const v=await choose(d.k,d.list,lastMap,`Link for "${t.textContent}"`);if(v===null||!t.isConnected)return;
+ const d=info.get(t)||{k:norm(t.textContent),list:[]};const now=t.getAttribute('href');
+ const v=await choose(d.k,d.list,lastMap,now?`"${t.textContent}" now goes to ${now}`:`Link for "${t.textContent}"`);if(v===null||!t.isConnected)return;
  const frag=document.createRange();frag.selectNodeContents(t);t.replaceWith(mark(v,frag.extractContents(),d))});
 let picked=null;
 document.addEventListener('selectionchange',()=>{const s=getSelection();if(s.rangeCount&&!s.isCollapsed&&res.contains(s.getRangeAt(0).commonAncestorContainer))picked=s.getRangeAt(0).cloneRange()});
@@ -143,7 +151,7 @@ $('#lgSel').onclick=async()=>{if(!picked||picked.collapsed||!res.contains(picked
  const r=picked,text=r.toString().trim(),k=norm(text);
  const frag=r.cloneContents(),start=r.startContainer.parentElement.closest('a'),stop=r.endContainer.parentElement.closest('a');
  if(start||stop||frag.querySelector('a')){toast('That overlaps a link. Tap the link to change it.');return}
- const list=lastMap.has(k)?ranked({k,left:[],right:[]},lastMap.get(k)):[];
+ const list=lastMap.has(k)?ranked({k,sent:new Set(),line:new Set()},lastMap.get(k)):[];
  const v=await choose(k,list,lastMap,`Link for "${text}"`);if(!v)return;
  const c=r.extractContents();c.querySelectorAll('.lg-maybe').forEach(x=>x.replaceWith(...x.childNodes));r.insertNode(mark(v,c,{k,list}));picked=null;getSelection().removeAllRanges()};
 
