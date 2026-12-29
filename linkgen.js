@@ -102,7 +102,9 @@ const stem=w=>{w=w.replace(/['’]s$/,'');return w.length>4?w.replace(/ies$/,'y'
 const keys=list=>new Set(list.filter(w=>w.length>1&&!STOP.has(w)).map(stem));
 // the sentence around a position, the whole line, and for a vague sentence the one before it
 const sentences=t=>[...t.matchAll(/.+?(?:[.!?;]+(?=\s|$)|$)/gs)].map(m=>({t:m[0],s:m.index,e:m.index+m[0].length}));
-function context(text,all,s,e,last=''){const list=sentences(text),first=list.findIndex(x=>s<x.e),a=list[first].s,b=(list.find(x=>e<=x.e)||list[list.length-1]).e;
+function context(text,all,s,e,last=''){const list=sentences(text);if(!list.length)list.push({t:text,s:0,e:text.length});
+ let first=list.findIndex(x=>s<x.e);if(first<0)first=list.length-1;
+ const a=list[first].s,b=(list.find(x=>e<=x.e)||list[list.length-1]).e;
  const out=all.filter(x=>x.e<=s||x.s>=e),sent=keys(out.filter(x=>x.s>=a&&x.e<=b).map(x=>x.w));
  let prev=new Set();
  if(sent.size<3){const earlier=sentences(last).concat(list.slice(0,first));
