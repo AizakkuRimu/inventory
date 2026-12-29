@@ -50,11 +50,11 @@ const norm=s=>s.toLowerCase().replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u2
 const words=t=>[...t.matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu)].map(x=>({w:norm(x[0]),s:x.index,e:x.index+x[0].length}));
 // every template link is stored with the words before and after it on the same line
 function dictionary(useS,useF){const map=new Map();
- const add=(text,url,from,ctx={sent:new Set(),line:new Set()})=>{const k=norm(text||'');if(k.length<2||!/^(https?:|mailto:)/i.test(url||''))return;
+ const add=(text,url,from,ctx={sent:new Set(),prev:new Set(),line:new Set()})=>{const k=norm(text||'');if(k.length<2||!/^(https?:|mailto:)/i.test(url||''))return;
   if(!map.has(k))map.set(k,new Map());const m=map.get(k);if(!m.has(url))m.set(url,{from:new Set(),text:new Set(),ctx:[]});const e=m.get(url);e.from.add(from);e.text.add(text.trim());e.ctx.push(ctx)};
- const scan=(html,from,seen)=>{let text='',links=[],open=null;
+ const scan=(html,from,seen,last='')=>{let text='',links=[],open=null;
   const flush=()=>{const w=words(text);links.forEach(l=>{const t=text.slice(l.s,l.e);if(seen)seen.add(norm(t)+' '+l.url);
-    add(t,l.url,from,context(text,w,l.s,l.e))});text='';links=[];open=null};
+    add(t,l.url,from,context(text,w,l.s,l.e,last))});if(text.trim())last=text;text='';links=[];open=null};
   (function walk(n){n.childNodes.forEach(c=>{if(c.nodeType===3){text+=c.nodeValue;return}if(c.nodeType!==1)return;
    const block=/^(BR|DIV|P|LI|UL|OL)$/.test(c.tagName);if(block)flush();
    const s=text.length;walk(c);
@@ -63,7 +63,7 @@ function dictionary(useS,useF){const map=new Map();
    if(block)flush()})})(new DOMParser().parseFromString(html,'text/html').body);
   flush()};
  if(useS)Object.entries(data.notes).forEach(([key,list])=>{const from=JSON.parse(key).slice(0,4).join(' > ');list.forEach(s=>scan(s.html,from))});
- if(useF)T.files.forEach(f=>f.rows.forEach(r=>{const from=f.title+' > '+r.header,seen=new Set();scan(r.mid,from,seen);scan(r.right,from,seen);
+ if(useF)T.files.forEach(f=>f.rows.forEach(r=>{const from=f.title+' > '+r.header,seen=new Set();scan(r.mid,from,seen,r.header);scan(r.right,from,seen,r.header);
   r.links.forEach(l=>{if(!seen.has(norm(l.text)+' '+l.url))add(l.text,l.url,from)})}));
  [...map].forEach(([k,m])=>{const w=words(k);let a=0,b=w.length;
   while(a<b&&FILLER.has(w[a].w))a++;while(b>a&&FILLER.has(w[b-1].w))b--;
@@ -84,14 +84,15 @@ function runs(root){const all=[];let cur=[];const cut=()=>{if(cur.length)all.pus
  (function walk(n){n.childNodes.forEach(c=>{if(c.nodeType===3){cur.push(c);return}
   const block=/^(BR|DIV|P|LI|UL|OL)$/.test(c.tagName);if(block)cut();walk(c);if(block)cut()})})(root);
  cut();return all}
-function findMatches(root,re){const found=[];
+function findMatches(root,re){const found=[];let last='';
  runs(root).forEach(nodes=>{const text=nodes.map(n=>n.nodeValue).join(''),w=words(text);
   const at=(pos,end)=>{let i=0;for(const n of nodes){const len=n.nodeValue.length;if(end?pos<=i+len:pos<i+len)return [n,pos-i];i+=len}};
   for(const m of text.matchAll(re)){const s=m.index,e=s+m[0].length,a=at(s),b=at(e,true);
    const r=document.createRange();r.setStart(...a);r.setEnd(...b);
    if(a[0].parentElement.closest('a')||b[0].parentElement.closest('a')||r.cloneContents().querySelector('a'))continue;
-   found.push({k:norm(m[0]),a,b,...context(text,w,s,e),
-    show:(s>60?'…':'')+text.slice(Math.max(0,s-60),s)+'['+m[0]+']'+text.slice(e,e+60)+(e+60<text.length?'…':'')})}});
+   found.push({k:norm(m[0]),a,b,...context(text,w,s,e,last),
+    show:(s>60?'…':'')+text.slice(Math.max(0,s-60),s)+'['+m[0]+']'+text.slice(e,e+60)+(e+60<text.length?'…':'')})}
+  if(text.trim())last=text});
  return found}
 
 const FILLER=new Set('a an the this that these those our your my here click please see'.split(' '));
@@ -99,18 +100,21 @@ const GENERIC=new Set('a the this that our your click here link read more see vi
 const STOP=new Set(("a about above after again all also am an and any are aren't as at be because been before being below between both but by can can't cannot could did do does doing don't down during each few for from further get had has have having he her here here's hers him his how i i'm if in into is isn't it it's its itself just kindly let may me might more most must my no nor not now of off on once only or other our ours out over own please refer same see she should so some such than that that's the their theirs them then there there's these they they're this those through to too under until up upon us very via was we we'll we're were what when where which while who whom why will with would you you'll you're your yours click link read below visit view find check dear hi hello thank thanks regards").split(' '));
 const stem=w=>{w=w.replace(/['’]s$/,'');return w.length>4?w.replace(/ies$/,'y').replace(/(ing|ed)$/,'').replace(/([^s])s$/,'$1'):w.length>3?w.replace(/([^s])s$/,'$1'):w};
 const keys=list=>new Set(list.filter(w=>w.length>1&&!STOP.has(w)).map(stem));
-// the sentence around a position, and the whole line, as keywords
-function context(text,all,s,e){let a=0,b=text.length;
- for(const m of text.matchAll(/[.!?;]+(?=\s|$)/g)){const end=m.index+m[0].length;if(end<=s)a=end;else if(m.index>=e){b=m.index;break}}
- const out=all.filter(x=>x.e<=s||x.s>=e);
- return {sent:keys(out.filter(x=>x.s>=a&&x.e<=b).map(x=>x.w)),line:keys(out.map(x=>x.w))}}
+// the sentence around a position, the whole line, and for a vague sentence the one before it
+const sentences=t=>[...t.matchAll(/.+?(?:[.!?;]+(?=\s|$)|$)/gs)].map(m=>({t:m[0],s:m.index,e:m.index+m[0].length}));
+function context(text,all,s,e,last=''){const list=sentences(text),first=list.findIndex(x=>s<x.e),a=list[first].s,b=(list.find(x=>e<=x.e)||list[list.length-1]).e;
+ const out=all.filter(x=>x.e<=s||x.s>=e),sent=keys(out.filter(x=>x.s>=a&&x.e<=b).map(x=>x.w));
+ let prev=new Set();
+ if(sent.size<3){const earlier=sentences(last).concat(list.slice(0,first));
+  for(let i=earlier.length-1;i>=0&&!prev.size;i--)prev=keys(words(earlier[i].t).map(x=>x.w))}
+ return {sent,prev,line:keys(out.map(x=>x.w))}}
 // rank the links of one phrase: rarer keywords (not shared by the other links) count more
 function ranked(f,m){const extra=new Map([...m].map(([url,e])=>[url,keys(words([...e.from].join(' ')+' '+url.replace(/^https?:\/\/[^/]+/,'').replace(/[^\p{L}\p{N}]+/gu,' ')).map(x=>x.w))]));
- const df=new Map();m.forEach((e,url)=>{const all=new Set(extra.get(url));e.ctx.forEach(c=>c.line.forEach(w=>all.add(w)));all.forEach(w=>df.set(w,(df.get(w)||0)+1))});
- const mine=new Set([...f.sent,...f.line]);
+ const df=new Map();m.forEach((e,url)=>{const all=new Set(extra.get(url));e.ctx.forEach(c=>[...c.line,...c.prev].forEach(w=>all.add(w)));all.forEach(w=>df.set(w,(df.get(w)||0)+1))});
+ const mine=new Set([...f.sent,...f.prev,...f.line]);
  return [...m].map(([url,e])=>{let rank=0,hits=[];
   for(const c of e.ctx){let total=0;const h=[];
-   mine.forEach(w=>{const near=f.sent.has(w)?1:.3,theirs=c.sent.has(w)?1:c.line.has(w)?.4:extra.get(url).has(w)?.5:0;
+   mine.forEach(w=>{const near=f.sent.has(w)?1:f.prev.has(w)?.8:.3,theirs=c.sent.has(w)?1:c.prev.has(w)?.8:c.line.has(w)?.4:extra.get(url).has(w)?.5:0;
     if(theirs){total+=near*theirs/df.get(w)**2;h.push(w)}});
    if(total>rank){rank=total;hits=h}}
   return {url,e,rank,hits,count:hits.length}}).sort((a,b)=>b.rank-a.rank)}
@@ -151,7 +155,7 @@ $('#lgSel').onclick=async()=>{if(!picked||picked.collapsed||!res.contains(picked
  const r=picked,text=r.toString().trim(),k=norm(text);
  const frag=r.cloneContents(),start=r.startContainer.parentElement.closest('a'),stop=r.endContainer.parentElement.closest('a');
  if(start||stop||frag.querySelector('a')){toast('That overlaps a link. Tap the link to change it.');return}
- const list=lastMap.has(k)?ranked({k,sent:new Set(),line:new Set()},lastMap.get(k)):[];
+ const list=lastMap.has(k)?ranked({k,sent:new Set(),prev:new Set(),line:new Set()},lastMap.get(k)):[];
  const v=await choose(k,list,lastMap,`Link for "${text}"`);if(!v)return;
  const c=r.extractContents();c.querySelectorAll('.lg-maybe').forEach(x=>x.replaceWith(...x.childNodes));r.insertNode(mark(v,c,{k,list}));picked=null;getSelection().removeAllRanges()};
 
